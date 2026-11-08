@@ -128,7 +128,8 @@ DELIMITER ;
 
 DROP FUNCTION IF EXISTS concat_author_names;
 DELIMITER //
-CREATE FUNCTION concat_author_names(filepath_id_param INT UNSIGNED, author_type_param VARCHAR(14))
+CREATE FUNCTION concat_author_names(filepath_id_param INT UNSIGNED,
+	author_type_param VARCHAR(14))
 	RETURNS VARCHAR(1000)
 BEGIN
 	RETURN (
@@ -306,7 +307,7 @@ DELIMITER ;
 DROP FUNCTION IF EXISTS get_language_desc;
 
 DELIMITER //
-CREATE FUNCTION get_language_desc(language_code_param VARCHAR(5))
+CREATE FUNCTION get_language_desc(language_code_param VARCHAR(20))
 	RETURNS VARCHAR(30)
 BEGIN
 	RETURN (SELECT language_desc FROM nvg_language_codes
@@ -327,7 +328,7 @@ DELIMITER //
 CREATE FUNCTION concat_language_descs(filepath_id_param INT UNSIGNED)
 	RETURNS VARCHAR(100)
 BEGIN
-	DECLARE language_code_str VARCHAR(5);
+	DECLARE language_code_str VARCHAR(20);
 	DECLARE language_desc_str VARCHAR(30);
 	DECLARE filepath_languages VARCHAR(50);
 	DECLARE language_str VARCHAR(100) DEFAULT '';

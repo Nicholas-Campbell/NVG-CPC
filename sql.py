@@ -6,8 +6,8 @@ the following URL:
 <https://ftp.nvg.ntnu.no/pub/cpc/00_table.csv>
 """
 
-# by Nicholas Campbell 2017-2022
-# Last update: 2022-05-10
+# by Nicholas Campbell 2017-2026
+# Last update: 2026-11-08
 
 import csv
 import datetime
@@ -23,7 +23,6 @@ import socket
 import sys
 import tempfile
 import textwrap
-import urllib.request
 
 
 # --------------------------------------------
@@ -35,14 +34,9 @@ nvg_csv_filename = r'00_table.csv'
 author_aliases_csv_filename = r'author_aliases.csv'
 cpcpower_csv_filename = r'cpcpower.csv'
 
-ftp_hostname = 'ftp.nvg.ntnu.no'
-ftp_nvg_csv_filepath = 'pub/cpc/00_table.csv'
-ftp_cpcpower_csv_filepath = 'pub/cpc/cpcpower.csv'
-ftp_author_aliases_csv_filepath = 'pub/cpc/author_aliases.csv'
-
 # Flag to determine whether or not to download the CSV files from the NVG
 # archive
-download_files_from_ftp_host_flag = True
+download_files_from_ftp_host_flag = False
 
 # List of fields used in the main CSV file that represent authors
 author_field_list = ['PUBLISHER','RE-RELEASED BY','CRACKER','DEVELOPER',
@@ -69,10 +63,12 @@ language_codes_dict = {
 	'Greek': 'el',
 	'Irish': 'ga',
 	'Italian': 'it',
+	'Latvian': 'lv',
 	'Polish': 'pl',
 	'Portuguese': 'pt', 'Portuguese (Brazil)': 'pt-BR',
 	'Spanish': 'es',
-	'Swedish' : 'sv'
+	'Swedish': 'sv',
+	'Valencian': 'ca-valencia'
 }
 
 
@@ -82,7 +78,7 @@ def print_help():
 
 	print('\n'.join(textwrap.wrap(
 		f"""Read CSV files from the Amstrad CPC section of the NVG FTP site at
-<https://{ftp_hostname}/pub/cpc/> and maintain the information in these files in
+<https://{nvg.csv.ftp_hostname}/pub/cpc/> and maintain the information in these files in
 a MySQL database.""", width=console_width)))
 	print()
 	print('\n'.join(textwrap.wrap(
@@ -161,35 +157,6 @@ username is specified then the current login username will be used.']
 
 	return
 
-
-def download_file_via_http(url, destination_filepath):
-	"""Download a remote file using HTTP or HTTPS and write it to a local file.
-
-Parameters:
-url (str): The URL of the file to download.
-destination_filepath (str): The filepath (directory and filename) to write the
-    file to.
-
-Returns:
-Nothing.
-
-Raises:
-HTTPError: There was an error downloading the file via HTTP.
-"""
-	# Check that the directory to download to exists; if it doesn't, then
-	# create the directories
-	destination_dir = os.path.dirname(destination_filepath)
-	if destination_dir and not os.path.exists(destination_dir):
-		os.makedirs(destination_dir)
-
-	# Download the file
-	url_handle = urllib.request.urlopen(url)
-	download_bytes = url_handle.read()
-
-	# Write the file to the specified filepath
-	output_file_handle = open(destination_filepath, 'wb')
-	output_file_handle.write(download_bytes)
-	output_file_handle.close()
 
 def read_author_aliases_csv_file(csv_filename):
 	"""Read a CSV file containing a list of author names and aliases associated with
@@ -579,19 +546,9 @@ if download_files_from_ftp_host_flag:
 	# Create a temporary directory to download files to
 	temp_dir = tempfile.TemporaryDirectory()
 
-	# Download files from the FTP host using HTTP
-	file_list = [ftp_nvg_csv_filepath, ftp_cpcpower_csv_filepath,
-		ftp_author_aliases_csv_filepath]
-	for file_to_download in file_list:
-		try:
-			url = f'https://{ftp_hostname}/{file_to_download}'
-			destination_filepath = temp_dir.name + os.sep + file_to_download
-			print(f'Downloading {url} to {temp_dir.name}...')
-			download_file_via_http(url, destination_filepath)
-		except (urllib.error.HTTPError, urllib.error.URLError) as http_error:
-			print((f'Unable to download {url}. The following error was '
-				+ 'encountered: ').format(url), file=sys.stderr)
-			print(http_error)
+	# Download files from the FTP host using HTTPS
+	print(f'Downloading CSV files to {temp_dir.name}...')
+	nvg.csv.download_csv_files(temp_dir.name)
 
 # When reading the CSV files, if they were downloaded from the NVG FTP site,
 # then only display the filename and not its path
@@ -601,7 +558,7 @@ try:
 	message = 'Reading {0}...'
 	if download_files_from_ftp_host_flag:
 		nvg_csv_filename_read = os.path.join(temp_dir.name,
-			ftp_nvg_csv_filepath).replace('\\','/')
+			os.path.split(nvg.csv.ftp_nvg_csv_filepath)[1]).replace('\\','/')
 		print(message.format(os.path.basename(nvg_csv_filename)))
 	else:
 		nvg_csv_filename_read = nvg_csv_filename
@@ -620,7 +577,7 @@ try:
 	message = 'Reading list of CPCSOFTS ID numbers in {0}...'
 	if download_files_from_ftp_host_flag:
 		cpcpower_csv_filename_read = os.path.join(temp_dir.name,
-			ftp_cpcpower_csv_filepath).replace('\\','/')
+			os.path.split(nvg.csv.ftp_cpcpower_csv_filepath)[1]).replace('\\','/')
 		print(message.format(os.path.basename(cpcpower_csv_filename)))
 	else:
 		cpcpower_csv_filename_read = cpcpower_csv_filename
@@ -636,7 +593,7 @@ except FileNotFoundError:
 message = 'Reading list of author aliases in {0}...'
 if download_files_from_ftp_host_flag:
 	author_aliases_csv_filename_read = os.path.join(temp_dir.name,
-		ftp_author_aliases_csv_filepath).replace('\\','/')
+		os.path.split(nvg.csv.ftp_author_aliases_csv_filepath)[1]).replace('\\','/')
 	print(message.format(os.path.basename(author_aliases_csv_filename_read)))
 else:
 	author_aliases_csv_filename_read = author_aliases_csv_filename
@@ -716,6 +673,36 @@ if build_db_flag == False:
 		print(('Database {0} does not exist on host {1}, so it will be '
 			+ 'built.').format(db_name, db_hostname), file=sys.stderr)
 		build_db_flag = True
+
+	# Get the current maximum length of the language_code column in the
+	# language codes table
+	#
+	# Previous versions of the database restricted language codes to a maximum
+	# length of 5 characters. This needs to be updated to accommodate longer
+	# IETF language tags
+	else:
+		table_name = nvg.database.language_codes_table
+		language_code_column = 'language_code'
+		query = ('SELECT data_type, character_maximum_length '
+			+ 'FROM information_schema.columns '
+			+ 'WHERE table_schema = %s AND table_name = %s '
+			+ "AND column_name = '{0}'".format(language_code_column))
+		try:
+			cursor.execute(query, (db_name, table_name))
+			language_codes_column_info = cursor.fetchone()
+		except sql.OperationalError as db_error:
+			print(('Unable to retrieve information about table {0}. The '
+				+ 'following error was encountered:').format(
+				table_name), file=sys.stderr)
+			print('Error code: ' + str(db_error.args[0]), file=sys.stderr)
+			print('Error message: ' + db_error.args[1], file=sys.stderr)
+			db.disconnect()
+			quit()
+
+		# Update the language codes table if the maximum length of the
+		# language_code column is too short
+		if language_codes_column_info[1] < 20:
+			nvg.database._alter_language_codes_table(db, silent_output)
 
 # If the build flag is set, then set up all the tables, triggers, functions,
 # procedures and views
@@ -1073,21 +1060,23 @@ for filepath in sorted(file_data):
 
 	# Examine the Upload Date field and check that the date is valid
 	try:
-		upload_date = file_data[filepath]['Upload Date'].strip()
-
-		# If the upload date consists of a question mark, then don't perform
-		# any checks, but also don't print a warning message
-		if upload_date == '?':
-			del file_data[filepath]['Upload Date']
-		else:
-			# Check that the date is in the format dd/mm/yyyy
-			match = re.fullmatch('([0-9]{2})/([0-9]{2})/([0-9]{4})',
-				upload_date)
-			if match and datetime.date(int(match.group(3)),
-				int(match.group(2)), int(match.group(1))):
-				pass
-			else:
-				raise ValueError
+		if 'Upload Date' in file_data[filepath]:
+			upload_date = file_data[filepath]['Upload Date']
+		
+			if type(upload_date) == str:
+				# If the upload date consists of a question mark, then don't
+				# perform any checks, but also don't print a warning message
+				if upload_date == '?':
+					del file_data[filepath]['Upload Date']
+				else:
+					try:
+						upload_datetime = datetime.datetime.strptime(
+							file_data[filepath]['Upload Date'], '%d/%m/%Y')
+						file_data[filepath]['Upload Date'] = datetime.date(
+							upload_datetime.year, upload_datetime.month,
+							upload_datetime.day)
+					except ValueError:
+						raise
 	except KeyError:
 		pass
 
@@ -1095,10 +1084,12 @@ for filepath in sorted(file_data):
 	# message
 	except ValueError:
 		del file_data[filepath]['Upload Date']
-		print(('Upload Date field in {0} (ID {1}) does not contain a valid '
-			+ 'date in the format dd/mm/yyyy, so it will be set to '
-			+ 'NULL.').format(filepath, file_data[filepath]['ID']),
-			file=sys.stderr)
+		error_message = 'Upload Date field in {0} '.format(filepath)
+		if 'ID' in file_data[filepath]:
+			error_message += '(ID {0}) '.format(file_data[filepath]['ID'])
+		error_message += ('does not contain a valid date in the format '
+			+ 'dd/mm/yyyy, so it will be set to NULL.')
+		print(error_message, file=sys.stderr)
 
 	# Examine the Uploader and COMMENTS field; the string '?' is used to
 	# represent an unknown uploader, or no comments, so delete these values
@@ -1213,6 +1204,7 @@ except (sql.OperationalError, sql.InternalError) as db_error:
 	print('Error code: ' + str(db_error.args[0]), file=sys.stderr)
 	print('Error message: ' + db_error.args[1], file=sys.stderr)
 	db.disconnect()
+	print(file_data[filepath])
 	quit()
 
 # If the build flag is not set, then delete filepaths from the database that
@@ -1244,6 +1236,7 @@ if build_db_flag == False:
 message_list = []
 insert_message_displayed = False
 
+import pymysql
 try:
 	db.connection.begin()
 	for filepath in sorted(file_data):

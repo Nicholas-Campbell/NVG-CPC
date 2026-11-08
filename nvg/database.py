@@ -1,6 +1,7 @@
-# (C) Nicholas Campbell 2018-2021
-# Last update: 2021-08-30
+# (C) Nicholas Campbell 2018-2026
+# Last update: 2026-11-08
 
+import datetime
 import os
 import os.path
 import pymysql as sql
@@ -32,6 +33,13 @@ valid_column_keywords = ['filepath', 'file_size', 'cpcsofts_id', 'title',
 	'upload_date', 'uploader', 'comments', 'original_title',
 	'publication_type_id', 'publisher_code', 'barcode', 'dl_code',
 	'memory_required', 'run_command', 'protection']
+
+# Filenames of SQL scripts for building the database
+
+db_tables_source_file = 'create_tables.sql'
+db_triggers_source_file = 'create_triggers.sql'
+db_stored_routines_source_file = 'create_stored_routines.sql'
+db_views_source_file = 'create_views.sql'
 
 # Strings used to form error messages when raising exceptions
 
@@ -73,6 +81,89 @@ True if both author ID numbers are valid.
 			raise ValueError('Author alias ID number must be between 1 '
 				+ 'and 65535')
 	return True
+
+
+def _alter_language_codes_table(db, silent_output=False):
+	"""
+Alter the table containing the IETF language tags so it can store longer tags.
+
+Parameters:
+db (Database): The NVG database object.
+silent_output (bool): If True, then be more silent and don't print any
+    information about what changes were made to the database.
+
+Returns:
+Nothing.
+"""
+
+	language_code_column = 'language_code'
+	cursor = db.connection.cursor()
+
+	# Increase the maximum length of the language code column in the
+	# language codes table
+	if silent_output == False:
+		print(('Altering table {0} to increase maximum length of language '
+			+ 'codes...').format(language_codes_table))
+	query = ('ALTER TABLE `{0}` MODIFY `{1}` VARCHAR({2}) '
+		+ 'CHARACTER SET ascii ').format(
+		language_codes_table.replace('`','``'),
+		language_code_column.replace('`','``'), 20)
+	try:
+		cursor.execute('USE `{0}`'.format(db.db_name.replace('`','``')))
+		cursor.execute(query)
+	except sql.OperationalError as db_error:
+		print(('Unable to alter table {0}. Please '
+			+ db_error_message_admin
+			+ 'alter tables.').format(language_codes_table), file=sys.stderr)
+		db.disconnect()
+		quit()
+
+	# Rebuild triggers and stored routines
+	db_build_info = [
+		('triggers', db_triggers_source_file,
+			'rebuild triggers',
+			'create triggers and associated stored procedures'),
+		('stored routines', db_stored_routines_source_file,
+			'rebuild stored routines',
+			'create stored routines'),
+	]
+
+	# Read the source files for rebuilding the triggers and stored routines
+	for step in range(0,len(db_build_info)):
+		creation_message = db_build_info[step][0]
+		source_file = os.path.join(os.path.dirname(__file__),
+			db_build_info[step][1])
+		error_message = db_build_info[step][2]
+		if len(db_build_info[step]) > 3:
+			error_message2 = db_build_info[step][3]
+		else:
+			error_message2 = error_message
+
+		if silent_output == False:
+			print('Reading {0} from source file {1}...'.format(
+				creation_message, source_file))
+		return_code = db._read_sql_source_file(source_file)
+
+		# If there was an error while executing the SQL scripts in a source
+		# file, a non-zero code will be returned
+		if return_code != 0:
+			print(('Unable to {0} for database {1} on host {2}. Please '
+				+ db_error_message_path + ', or '
+				+ db_error_message_admin + '{3}.').format(
+				error_message, db.db_name, db.db_hostname, error_message2),
+				file=sys.stderr)
+
+			# Undo the change to the language codes table
+			query = ('ALTER TABLE `{0}` MODIFY `{1}` VARCHAR({2}) '
+				+ 'CHARACTER SET ascii ').format(
+				language_codes_table.replace('`','``'),
+				language_code_column.replace('`','``'), 5)
+			cursor.execute(query)
+
+			db.disconnect()
+			quit()
+
+	cursor.close()
 
 
 class Database():
@@ -134,6 +225,26 @@ column is generated automatically using AUTO_INCREMENT.
 		return insert_id
 
 
+	def _read_sql_source_file(self, sql_filename):
+		"""Read a file containing SQL scripts. The file is read using the `mysql` command
+instead of PyMySQL.
+
+Parameters:
+sql_filename (str): The filepath of the SQL script.
+
+Returns:
+int: The return code of the `mysql` command.
+"""
+		db_command_base = (mysql_filepath
+			+ ' -h {0} -u {1} --password={2}').format(self.db_hostname,
+			self.db_username, self.db_password)
+		db_command = (db_command_base + ' -D {0} < {1}').format(
+			self.db_name, sql_filename)
+
+		return_code = os.system(db_command)
+		return return_code
+
+
 	def build(self, silent_output=False):
 		"""Set up the tables, triggers, stored routines and views that are used by the
 NVG database.
@@ -153,10 +264,6 @@ Nothing.
 		db_command_base = (mysql_filepath
 			+ ' -h {0} -u {1} --password={2}').format(self.db_hostname,
 			self.db_username, self.db_password)
-		db_tables_source_file = 'create_tables.sql'
-		db_triggers_source_file = 'create_triggers.sql'
-		db_stored_routines_source_file = 'create_stored_routines.sql'
-		db_views_source_file = 'create_views.sql'
 		db_name_escaped = _escape_table_name(self.db_name)
 
 		# Connect to the database
@@ -218,9 +325,8 @@ Nothing.
 			if silent_output == False:
 				print('Reading {0} from source file {1}...'.format(
 					creation_message, source_file))
-			db_command = (db_command_base + ' -D {0} < {1}').format(
-				self.db_name, source_file)
-			if os.system(db_command) != 0:
+			return_code = self._read_sql_source_file(source_file)
+			if return_code != 0:
 				print(('Unable to {0} for database {1} on host {2}. Please '
 					+ db_error_message_path + ', or '
 					+ db_error_message_admin + '{3}.').format(
@@ -551,6 +657,15 @@ int: The ID number of the filepath that was inserted.
 					# 'Spanish', 'French'])
 					if keyword == 'languages':
 						query_params.append(languages_str)
+
+					# If the upload date is a date or datetime object, it needs
+					# to be converted to an appropriately formatted string
+					elif (keyword == 'upload_date' and
+						isinstance(keywords['upload_date'], (datetime.date,
+							datetime.datetime))):
+							query_params.append(datetime.date.strftime(
+								keywords['upload_date'], '%d/%m/%Y'))
+
 					else:
 						query_params.append(keywords[keyword])
 
@@ -645,6 +760,15 @@ bool: True if the filepath was updated successfully; False if no filepath with
 					# 'Spanish', 'French'])
 					if keyword == 'languages':
 						query_params.append(languages_str)
+
+					# If the upload date is a date or datetime object, it needs
+					# to be converted to an appropriately formatted string
+					elif (keyword == 'upload_date' and
+						isinstance(keywords['upload_date'], (datetime.date,
+							datetime.datetime))):
+							query_params.append(datetime.date.strftime(
+								keywords['upload_date'], '%d/%m/%Y'))
+
 					else:
 						query_params.append(keywords[keyword])
 
@@ -755,7 +879,7 @@ list: A list containing the set of IETF language tags, or None if the column is
 		# "set('de','en','es','fr')" if it is defined using the SET type
 		cursor.execute(query, (self.db_name, file_info_table))
 		row = cursor.fetchone()
-		match = re.fullmatch('set\((.*)\)', row[0], re.IGNORECASE)
+		match = re.fullmatch(r'set\((.*)\)', row[0], re.IGNORECASE)
 
 		# If the language column is defined as a set, then convert the elements
 		# of the set to a list by splitting the string and removing the

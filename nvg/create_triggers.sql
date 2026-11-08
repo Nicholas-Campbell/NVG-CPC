@@ -157,9 +157,9 @@ DELIMITER ;
 /* Trigger to check if file_id.diz version 2.00 is being used when inserting
    new author information in nvg_file_authors table
 
-   There should not be any need to add a BEFORE UPDATE trigger because
-   another trigger for the nvg table prevents deprecated columns from being
-   updated if author information is present */
+   There should not be any need to add a BEFORE UPDATE trigger because another
+   trigger for the nvg table prevents deprecated columns from being updated if
+   author information is present */
 
 DROP TRIGGER IF EXISTS validate_nvg_file_authors_data_bi;
 DELIMITER //
@@ -193,9 +193,16 @@ DELIMITER ;
 /* Procedure used by triggers to validate language codes being entered into the
    nvg_language_codes table
 
-   The IETF language code must consist of a primary language subtag (two
-   letters) and an optional region subtag (two letters); if both subtags
-   are used, then they must be separated by a hyphen
+   For the purposes of this database, the IETF language code must consist of a
+   primary language subtag (2 or 3 letters), and optionally, a region subtag (2
+   letters) representing an ISO 3166-1 alpha-2 country code and a variant
+   subtag (5 to 8 letters) representing a geographical area or region; subtags
+   are separated by the hyphen-minus ASCII character (-)
+
+   This procedure doesn't expect a script subtag to be present, and variant
+   subtags can only consist of letters (RFC 5646 allows variant subtags to
+   contain digits (0-9), and if such a tag begins with a digit, it can be 4 to
+   8 characters long)
 
    For more details, visit the URLs below:
    https://tools.ietf.org/html/rfc5646
@@ -204,29 +211,75 @@ DELIMITER ;
 DROP PROCEDURE IF EXISTS validate_language_code;
 
 DELIMITER //
-CREATE PROCEDURE validate_language_code(INOUT language_code VARCHAR(5))
+CREATE PROCEDURE validate_language_code(INOUT language_code VARCHAR(20))
 BEGIN
 	DECLARE error_message VARCHAR(128);
+	DECLARE hyphen_pos INT;
+	DECLARE locate_start_pos INT DEFAULT 1;
+	DECLARE tag_part_num INT DEFAULT 1;
+	DECLARE subtag VARCHAR(20);
 
-	-- Confirm that the language code is in the correct format using a
-	-- regular expression
-	IF language_code REGEXP '^[a-z]{2}(-[A-Z]{2})?+$' = 0 THEN
+	DECLARE primary_language_subtag VARCHAR(3);
+	DECLARE region_subtag CHAR(2);
+	DECLARE variant_subtag VARCHAR(8);
+
+	-- Confirm that the language code is in the correct format using a regular
+	-- expression
+	IF language_code REGEXP '^[a-z]{2,3}(-[A-Z]{2})?(-[a-z]{5,8})?+$' = 0 THEN
 		SET error_message := CONCAT('\'', language_code, '\' is not a valid IETF language code for use in the nvg_language_codes table');
 		SIGNAL SQLSTATE '45000' SET message_text = error_message;
 	END IF;
 
-	-- Convert the subtags to their correct case; the primary language subtag
-	-- should be in lower case, and the region subtag should be in upper case
+	-- Parse the subtags of the language code by searching for occurrences of
+	-- the hyphen-minus ASCII character
+	REPEAT
+		-- Look for the next occurrence of a hyphen-minus character, starting
+		-- from a specified position in the tag
+		SET hyphen_pos = LOCATE('-', language_code, locate_start_pos);
 
-	-- If only the primary language subtag is specified, then the language code
-	-- will be 2 characters in length
-	IF LENGTH(language_code) = 2 THEN
-		SET language_code = LOWER(language_code);
-	-- If both the primary language subtag and the region subtag are specified,
-	-- then the language code will be 5 characters in length
-	ELSEIF LENGTH(language_code) = 5 THEN
-		SET language_code = CONCAT(LOWER(SUBSTRING(language_code, 1, 2)),
-			'-', UPPER(SUBSTRING(language_code, 4, 2)));
+		-- If there are no more hyphen-minus characters, then the subtag is
+		-- located from the current starting search position to the end of the
+		-- tag
+		IF hyphen_pos = 0 THEN
+			SET subtag = SUBSTRING(language_code, locate_start_pos,
+				(LENGTH(language_code)+1)-locate_start_pos);
+			SET locate_start_pos = LENGTH(language_code) + 1;
+
+		-- If a hyphen-minus character is found, then the subtag is located
+		-- from the current starting search position to the position of the
+		-- character before the hyphen-minus character
+		ELSE
+			SET subtag = SUBSTRING(language_code, locate_start_pos,
+				hyphen_pos-locate_start_pos);
+			SET locate_start_pos = hyphen_pos + 1;
+		END IF;
+
+		-- The primary language subtag is the first subtag and should be
+		-- written in lower case
+		IF tag_part_num = 1 THEN
+			SET primary_language_subtag = LOWER(subtag);
+		ELSEIF tag_part_num > 1 THEN
+			-- A region subtag consists of two letters and should be written in
+			-- upper case
+			IF LENGTH(subtag) = 2 THEN
+				SET region_subtag = UPPER(subtag);
+			-- A variant subtag consists of at least five letters and should be
+			-- written in lower case
+			ELSEIF LENGTH(subtag) >=5 THEN
+				SET variant_subtag = LOWER(subtag);
+			END IF;
+		END IF;
+
+		SET tag_part_num = tag_part_num + 1;
+	UNTIL hyphen_pos = 0
+	END REPEAT;
+
+	SET language_code = primary_language_subtag;
+	IF region_subtag IS NOT NULL THEN
+		SET language_code = CONCAT(language_code, '-', region_subtag);
+	END IF;
+	IF variant_subtag IS NOT NULL THEN
+		SET language_code = CONCAT(language_code, '-', variant_subtag);
 	END IF;
 END //
 DELIMITER ;
