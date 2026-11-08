@@ -68,6 +68,7 @@ language_codes_dict = {
 	'Portuguese': 'pt', 'Portuguese (Brazil)': 'pt-BR',
 	'Spanish': 'es',
 	'Swedish': 'sv',
+	'Turkish': 'tr',
 	'Valencian': 'ca-valencia'
 }
 

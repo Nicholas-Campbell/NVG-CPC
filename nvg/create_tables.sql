@@ -51,8 +51,9 @@ CREATE TABLE nvg (
 	title VARCHAR(191) CHARACTER SET utf8,
 	company VARCHAR(255),
 	year DATE,
-	languages SET('ar','ca','da','de','el','en','en-US','es','fr','ga','it',
-		'lv','nl','pt-BR','sv','ca-valencia') CHARACTER SET ascii,
+	languages SET('ar','ca','ca-valencia','da','de','el','en','en-US','es',
+		'eu','fr','ga','gl','hr','it','lv','nl','pl','pt','pt-BR','sv','tr')
+		CHARACTER SET ascii,
 	type_id TINYINT UNSIGNED,
 	subtype VARCHAR(255),
 	title_screen VARCHAR(50),
