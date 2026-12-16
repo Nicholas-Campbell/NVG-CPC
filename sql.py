@@ -7,7 +7,7 @@ the following URL:
 """
 
 # by Nicholas Campbell 2017-2026
-# Last update: 2026-11-08
+# Last update: 2026-12-16
 
 import csv
 import datetime
@@ -36,7 +36,7 @@ cpcpower_csv_filename = r'cpcpower.csv'
 
 # Flag to determine whether or not to download the CSV files from the NVG
 # archive
-download_files_from_ftp_host_flag = False
+download_files_from_ftp_host_flag = True
 
 # List of fields used in the main CSV file that represent authors
 author_field_list = ['PUBLISHER','RE-RELEASED BY','CRACKER','DEVELOPER',
